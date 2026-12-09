@@ -1,6 +1,7 @@
 /**
  * Configuration webview view provider
- * Displays Amazon Bedrock (Copilot Chat) settings in a sidebar accordion panel
+ * Displays Amazon Bedrock (Copilot Chat) settings in a sidebar accordion panel, or in an
+ * editor tab in windows without extension views (the Agents window)
  */
 
 import * as vscode from "vscode";
@@ -18,10 +19,14 @@ import {
 	clearMantleApiKey,
 } from "../configActions";
 
-export class ConfigViewProvider implements vscode.WebviewViewProvider {
+export class ConfigViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
 	public static readonly viewType = "aws-bedrock.configView";
+	/** The editor-area panel shown where the sidebar view can't be (e.g. the Agents window). */
+	public static readonly panelType = "aws-bedrock.configPanel";
 
 	private view?: vscode.WebviewView;
+	private panel?: vscode.WebviewPanel;
+	private readonly _onDidResolveView = new vscode.EventEmitter<void>();
 	private cancellationTokenSource = new vscode.CancellationTokenSource();
 
 	constructor(
@@ -37,33 +42,84 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
 		_token: vscode.CancellationToken
 	) {
 		this.view = webviewView;
+		this._onDidResolveView.fire();
+		await this.attach(webviewView.webview, webviewView.onDidDispose, () => {
+			this.view = undefined;
+		});
+	}
 
-		webviewView.webview.options = {
+	/**
+	 * Resolves to whether the sidebar view is visible, waiting up to `timeoutMs` for VS Code to
+	 * resolve it after a focus request. It never resolves in windows without extension views,
+	 * such as the Agents window.
+	 */
+	public waitForVisibleView(timeoutMs: number): Promise<boolean> {
+		if (this.view?.visible) {
+			return Promise.resolve(true);
+		}
+		return new Promise((resolve) => {
+			const done = (visible: boolean) => {
+				clearTimeout(timer);
+				listener.dispose();
+				resolve(visible);
+			};
+			const timer = setTimeout(() => done(!!this.view?.visible), timeoutMs);
+			const listener = this._onDidResolveView.event(() => done(true));
+		});
+	}
+
+	/** Shows the configuration in an editor tab, for windows that have no room for the sidebar view. */
+	public async openPanel(): Promise<void> {
+		if (this.panel) {
+			this.panel.reveal();
+			return;
+		}
+		const panel = vscode.window.createWebviewPanel(
+			ConfigViewProvider.panelType,
+			"Amazon Bedrock Configuration",
+			vscode.ViewColumn.Active,
+			{ retainContextWhenHidden: true }
+		);
+		panel.iconPath = vscode.Uri.joinPath(this.extensionUri, "assets", "activitybar-icon.svg");
+		this.panel = panel;
+		await this.attach(panel.webview, panel.onDidDispose, () => {
+			this.panel = undefined;
+		});
+	}
+
+	/** Wires a webview (the sidebar view's or the panel's) up to the configuration UI. */
+	private async attach(webview: vscode.Webview, onDidDispose: vscode.Event<void>, onDisposed: () => void) {
+		webview.options = {
 			enableScripts: true,
 			localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, "src/webview")],
 		};
 
-		webviewView.webview.html = await this.getHtmlContent(webviewView.webview);
+		webview.html = await this.getHtmlContent(webview);
 
-		// Handle messages from webview
-		webviewView.webview.onDidReceiveMessage(async (message) => {
-			await this.handleWebviewMessage(message, webviewView.webview);
+		const disposables: vscode.Disposable[] = [
+			webview.onDidReceiveMessage(async (message) => {
+				await this.handleWebviewMessage(message, webview);
+			}),
+			vscode.workspace.onDidChangeConfiguration((e) => {
+				if (e.affectsConfiguration("aws-bedrock")) {
+					this.updateWebviewState(webview);
+				}
+			}),
+		];
+
+		onDidDispose(() => {
+			disposables.forEach((d) => d.dispose());
+			onDisposed();
 		});
 
 		// Send initial state
-		await this.updateWebviewState(webviewView.webview);
+		await this.updateWebviewState(webview);
+	}
 
-		// Listen for configuration changes
-		const configListener = vscode.workspace.onDidChangeConfiguration((e) => {
-			if (e.affectsConfiguration("aws-bedrock")) {
-				this.updateWebviewState(webviewView.webview);
-			}
-		});
-
-		webviewView.onDidDispose(() => {
-			configListener.dispose();
-			this.cancellationTokenSource.dispose();
-		});
+	dispose(): void {
+		this.panel?.dispose();
+		this._onDidResolveView.dispose();
+		this.cancellationTokenSource.dispose();
 	}
 
 	private async handleWebviewMessage(message: any, webview: vscode.Webview) {
@@ -147,10 +203,6 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	private async updateWebviewState(webview: vscode.Webview) {
-		if (!this.view) {
-			return;
-		}
-
 		const config = vscode.workspace.getConfiguration("aws-bedrock");
 		const nativeStatus = getNativeStatus(config);
 		const mantleStatus = await getMantleStatus(config, this.mantleProvider);
@@ -252,6 +304,8 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider {
     }
 
     body {
+      /* Keep form rows readable when shown as a wide editor tab instead of the sidebar. */
+      max-width: 720px;
       margin: 0;
       padding: 8px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;

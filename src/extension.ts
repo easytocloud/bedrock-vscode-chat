@@ -67,6 +67,7 @@ export function activate(context: vscode.ExtensionContext) {
 		output
 	);
 	context.subscriptions.push(
+		configViewProvider,
 		vscode.window.registerWebviewViewProvider(
 			ConfigViewProvider.viewType,
 			configViewProvider,
@@ -144,7 +145,16 @@ export function activate(context: vscode.ExtensionContext) {
 	};
 
 	const revealConfigViewHandler = async () => {
-		await vscode.commands.executeCommand("aws-bedrock.configView.focus");
+		// The Agents window shows no extension views, so focusing the sidebar view either fails
+		// or does nothing there. Fall back to the same configuration UI in an editor tab.
+		try {
+			await vscode.commands.executeCommand("aws-bedrock.configView.focus");
+		} catch (error) {
+			output.appendLine(`Configuration view unavailable in this window, opening it as a tab: ${error}`);
+		}
+		if (!(await configViewProvider.waitForVisibleView(1000))) {
+			await configViewProvider.openPanel();
+		}
 	};
 
 	// Register commands with unique IDs. The old per-provider "manage" commands now

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Agents window support.** The extension now declares support for VS Code's Agents window, so it is enabled there by default instead of listed as unsupported. With `chat.agentHost.byokModels.enabled` turned on, Amazon Bedrock models can be used in agent sessions. Because the Agents window has no Activity Bar, **Show Configuration** and **Add Models** open the configuration panel as an editor tab there.
+
 ### Fixed
 - Native chat requests now work behind an HTTP(S) proxy ([#8](https://github.com/easytocloud/bedrock-vscode-chat/issues/8)). Model discovery already went through VS Code's proxy support, but the Converse call used HTTP/2, which bypasses it, and failed with `getaddrinfo ENOTFOUND`. It now uses HTTP/1.1, the same as discovery, so the `http.proxy` setting, system/PAC proxies and `HTTPS_PROXY` all apply. Thanks to HND-Hidetaka-Takano for the detailed diagnosis.
 - Each chat request's Amazon Bedrock client is now closed when the request finishes, fails or is cancelled, so idle connections no longer accumulate (from PR #9 by HND-Hidetaka-Takano).

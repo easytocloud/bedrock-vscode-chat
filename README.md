@@ -175,6 +175,18 @@ Show/hide specialized models (like safeguard variants), and optionally hide open
 2. The model picker will include Amazon Bedrock models
 3. Select an Amazon Bedrock model for your conversation
 
+### Using in the Agents Window
+
+The extension declares support for VS Code's **Agents window**, so it is enabled there by default. Agent sessions run in a separate process, which reaches extension-provided models through VS Code. Requests still go through this extension, with your AWS credentials, proxy settings and prompt caching. To use Amazon Bedrock models there:
+
+1. Enable the experimental setting `chat.agentHost.byokModels.enabled`.
+2. Install the extension in your **default** VS Code profile. The Agents window only loads extensions from that profile.
+3. On a Copilot Business or Enterprise plan, your administrator must allow the *Bring Your Own Language Model Key in VS Code* policy.
+
+Only models that support tool calling are listed in the Agents window's model picker.
+
+The Agents window has no Activity Bar, so the configuration panel opens as an editor tab there. Open it with **Show Configuration** or by picking the provider under **Add Models**. Settings are shared with your editor windows.
+
 ### Example Chat
 
 ```
