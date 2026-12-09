@@ -5,7 +5,7 @@ All notable changes to the GitHub Copilot Chat Model Provider for Amazon Bedrock
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.0] - 2026-12-09
 
 ### Added
 - **Agents window support.** The extension now declares support for VS Code's Agents window, so it is enabled there by default instead of listed as unsupported. With `chat.agentHost.byokModels.enabled` turned on, Amazon Bedrock models can be used in agent sessions. Because the Agents window has no Activity Bar, **Show Configuration** and **Add Models** open the configuration panel as an editor tab there.
