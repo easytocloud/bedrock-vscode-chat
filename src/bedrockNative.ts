@@ -14,6 +14,11 @@ import { NodeHttpHandler } from "@smithy/node-http-handler";
 import type { ParsedModelInfo } from "./types";
 import { repairToolHistory } from "./toolHistory";
 import {
+	findInferenceProfileOverride,
+	scoreInferenceProfile,
+	type InferenceProfilePreference,
+} from "./inferenceProfiles";
+import {
 	buildCachePoint,
 	effectiveCacheTtl,
 	looksLikeCacheTtlRejection,
@@ -92,9 +97,15 @@ function looksLikeInferenceProfileRequiredError(err: unknown): boolean {
 	);
 }
 
-function inferenceProfileCacheKey(region: string, awsProfile: string | undefined, modelId: string): string {
+function inferenceProfileCacheKey(
+	region: string,
+	awsProfile: string | undefined,
+	modelId: string,
+	preference: InferenceProfilePreference
+): string {
 	const profileKey = (awsProfile ?? "default").trim() || "default";
-	return `aws-bedrock.inferenceProfileForModel.v1:${region}:${profileKey}:${modelId}`;
+	// The preference is part of the key so changing it never serves a profile picked under the other one.
+	return `aws-bedrock.inferenceProfileForModel.v2:${preference}:${region}:${profileKey}:${modelId}`;
 }
 
 function profileMatchesModel(profile: any, modelId: string): boolean {
@@ -108,28 +119,18 @@ function profileMatchesModel(profile: any, modelId: string): boolean {
 	return false;
 }
 
-function scoreInferenceProfile(profile: any): number {
-	// Prefer ACTIVE, then SYSTEM_DEFINED over APPLICATION.
-	const status = (profile?.status ?? "").toString().toUpperCase();
-	const type = (profile?.type ?? "").toString().toUpperCase();
-	let score = 0;
-	if (status === "ACTIVE") score += 100;
-	if (type === "SYSTEM_DEFINED") score += 10;
-	if (type === "APPLICATION") score += 5;
-	return score;
-}
-
 async function resolveInferenceProfileIdentifierForModel(options: {
 	region: string;
 	awsProfile: string | undefined;
 	userAgent: string;
 	modelId: string;
+	preference: InferenceProfilePreference;
 	globalState?: vscode.Memento;
 	log?: (message: string) => void;
 	forceRefresh?: boolean;
 	requestTimeoutMs?: number;
 }): Promise<InferenceProfileResolution | undefined> {
-	const key = inferenceProfileCacheKey(options.region, options.awsProfile, options.modelId);
+	const key = inferenceProfileCacheKey(options.region, options.awsProfile, options.modelId, options.preference);
 
 	if (!options.forceRefresh && options.globalState) {
 		const cached = options.globalState.get<CachedInferenceProfile | undefined>(key);
@@ -175,7 +176,7 @@ async function resolveInferenceProfileIdentifierForModel(options: {
 			if (!profileMatchesModel(p, options.modelId)) {
 				continue;
 			}
-			const score = scoreInferenceProfile(p);
+			const score = scoreInferenceProfile(p, options.preference);
 			if (score > bestScore) {
 				best = p;
 				bestScore = score;
@@ -235,6 +236,7 @@ async function listInferenceProfileModelMap(options: {
 	region: string;
 	awsProfile: string | undefined;
 	userAgent: string;
+	preference: InferenceProfilePreference;
 	requestTimeoutMs?: number;
 }): Promise<Map<string, { identifier: string; name?: string }>> {
 	const credentials = getCredentials(options.awsProfile);
@@ -273,7 +275,7 @@ async function listInferenceProfileModelMap(options: {
 			if (!identifier) {
 				continue;
 			}
-			const score = scoreInferenceProfile(p);
+			const score = scoreInferenceProfile(p, options.preference);
 			const profileModels: any[] = Array.isArray(p?.models) ? p.models : [];
 			for (const pm of profileModels) {
 				const modelId = typeof pm?.modelArn === "string" ? extractModelIdFromArn(pm.modelArn) : undefined;
@@ -303,10 +305,12 @@ export async function listNativeBedrockModels(options: {
 	userAgent: string;
 	showAllModels: boolean;
 	assumeLongContextClaudeModels?: boolean;
+	inferenceProfilePreference?: InferenceProfilePreference;
 	globalState?: vscode.Memento;
 	log?: (message: string) => void;
 	requestTimeoutMs?: number;
 }): Promise<ParsedModelInfo[]> {
+	const preference = options.inferenceProfilePreference ?? "geographic";
 	const credentials = getCredentials(options.awsProfile);
 	const client = new BedrockClient({
 		region: options.region,
@@ -324,6 +328,7 @@ export async function listNativeBedrockModels(options: {
 				region: options.region,
 				awsProfile: options.awsProfile,
 				userAgent: options.userAgent,
+				preference,
 				requestTimeoutMs: options.requestTimeoutMs,
 			}).catch((e) => {
 				options.log?.(
@@ -382,7 +387,7 @@ export async function listNativeBedrockModels(options: {
 			// requiresInferenceProfile fast path.
 			const profileMatch = profileMap.get(rawModelId);
 			if (profileMatch && options.globalState) {
-				const key = inferenceProfileCacheKey(options.region, options.awsProfile, rawModelId);
+				const key = inferenceProfileCacheKey(options.region, options.awsProfile, rawModelId, preference);
 				const value: CachedInferenceProfile = {
 					identifier: profileMatch.identifier,
 					modelId: rawModelId,
@@ -614,6 +619,13 @@ async function converseWithRuntime(runtime: BedrockRuntimeClient, options: {
 	 * discovery prewarmed) instead of learning this reactively from a failed request.
 	 */
 	requiresInferenceProfile?: boolean;
+	/** Which system-defined profile to use when the model is in both a geographic and a global one. */
+	inferenceProfilePreference?: InferenceProfilePreference;
+	/**
+	 * User-configured model ID → inference profile ID/ARN map. A matching entry is always used,
+	 * bypassing discovery, so organizations can pin the exact profile their IAM policy allows.
+	 */
+	inferenceProfileOverrides?: Record<string, string>;
 	/** Whether to insert Amazon Bedrock prompt-cache checkpoints. Ignored for model families that don't support it. */
 	enablePromptCaching?: boolean;
 	/** Cache lifetime; "1h" is only sent to models that support it and falls back to 5m if rejected. */
@@ -736,6 +748,9 @@ async function converseWithRuntime(runtime: BedrockRuntimeClient, options: {
 		);
 	}
 
+	const profilePreference = options.inferenceProfilePreference ?? "geographic";
+	const profileOverride = findInferenceProfileOverride(options.inferenceProfileOverrides, options.modelId);
+
 	// Shared "use this resolved profile, and if a *cached* identifier turns out to be
 	// stale, refresh once and retry" logic used by both the proactive and reactive paths.
 	const sendViaResolvedProfile = async (
@@ -755,6 +770,7 @@ async function converseWithRuntime(runtime: BedrockRuntimeClient, options: {
 				awsProfile: options.awsProfile,
 				userAgent: options.userAgent,
 				modelId: options.modelId,
+				preference: profilePreference,
 				globalState: options.globalState,
 				log: options.log,
 				forceRefresh: true,
@@ -769,7 +785,12 @@ async function converseWithRuntime(runtime: BedrockRuntimeClient, options: {
 
 	let resp: Awaited<ReturnType<typeof sendConverse>>;
 
-	if (options.requiresInferenceProfile) {
+	if (profileOverride) {
+		// The user pinned a profile for this model (aws-bedrock.inferenceProfileOverrides). Use it
+		// as-is, with no fallback: their IAM policy may permit only this one.
+		options.log?.(`Using configured inference profile for ${options.modelId}: ${profileOverride}`);
+		resp = await sendConverse(profileOverride);
+	} else if (options.requiresInferenceProfile) {
 		// Discovery already told us this model needs a profile — resolve it directly
 		// (served from the prewarmed cache in the common case) instead of making a
 		// request we already know will fail.
@@ -778,6 +799,7 @@ async function converseWithRuntime(runtime: BedrockRuntimeClient, options: {
 			awsProfile: options.awsProfile,
 			userAgent: options.userAgent,
 			modelId: options.modelId,
+			preference: profilePreference,
 			globalState: options.globalState,
 			log: options.log,
 			requestTimeoutMs: options.requestTimeoutMs,
@@ -802,6 +824,7 @@ async function converseWithRuntime(runtime: BedrockRuntimeClient, options: {
 				awsProfile: options.awsProfile,
 				userAgent: options.userAgent,
 				modelId: options.modelId,
+				preference: profilePreference,
 				globalState: options.globalState,
 				log: options.log,
 				requestTimeoutMs: options.requestTimeoutMs,

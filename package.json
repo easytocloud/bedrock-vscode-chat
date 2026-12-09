@@ -202,9 +202,36 @@
             "default": "us-east-1",
             "markdownDescription": "AWS region for the native Amazon Bedrock (Converse) provider. Amazon Bedrock is deployed much more broadly than Mantle — see #aws-bedrock.mantleRegion# for Mantle's smaller region list."
           },
+          "aws-bedrock.inferenceProfilePreference": {
+            "type": "string",
+            "order": 4,
+            "enum": [
+              "geographic",
+              "global"
+            ],
+            "default": "geographic",
+            "enumItemLabels": [
+              "Geographic (us., eu., apac., …)",
+              "Global"
+            ],
+            "markdownEnumDescriptions": [
+              "Use the geographic cross-region profile (e.g. `us.anthropic.claude-…`), which keeps requests within your geography.",
+              "Use the `global.` cross-region profile, which can route requests to any commercial AWS region and is usually priced lower."
+            ],
+            "markdownDescription": "Which cross-region inference profile the native provider uses when a model is available in both a geographic profile (`us.`, `eu.`, `apac.`, …) and a `global.` one. Pick the one your IAM policy permits. Falls back to the other when the model is only in one of them. For per-model control, use #aws-bedrock.inferenceProfileOverrides#."
+          },
+          "aws-bedrock.inferenceProfileOverrides": {
+            "type": "object",
+            "order": 5,
+            "default": {},
+            "additionalProperties": {
+              "type": "string"
+            },
+            "markdownDescription": "Pin the inference profile used for specific models of the native provider, as `\"model ID\": \"inference profile ID or ARN\"`. A key matches the model ID exactly, or as a prefix up to a `-` or `:` (so `anthropic.claude-sonnet-4-5` also covers `anthropic.claude-sonnet-4-5-20250929-v1:0`); the most specific key wins. A pinned profile is always used, with no fallback, and takes precedence over #aws-bedrock.inferenceProfilePreference#. Also works for application inference profiles (ARNs). Example:\n```json\n{ \"anthropic.claude-sonnet-5-5\": \"global.anthropic.claude-sonnet-5-5\" }\n```"
+          },
           "aws-bedrock.hideMantleModelsFromNative": {
             "type": "boolean",
-            "order": 4,
+            "order": 6,
             "default": false,
             "markdownDescription": "Hide models from this provider's list that are also available through the **Amazon Bedrock Mantle** provider (open-weight models like DeepSeek, Mistral, Qwen, GLM, Nemotron, MiniMax, Kimi, Gemma, gpt-oss), so each model appears in exactly one provider's picker instead of both. Off by default since the two providers have different capabilities for the same model (e.g. guardrails and prompt routing are native-only; async/stateful features are Mantle-only)."
           }

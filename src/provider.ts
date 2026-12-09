@@ -16,6 +16,7 @@ import { ReasoningCache } from "./thinking";
 import { isMissingCredentialsError } from "./awsAuth";
 import { loadExternalMetadataForModels, type ExternalModelMetadata } from "./externalModelMetadata";
 import { isMantleServedModelId, shouldLog, type LogLevel } from "./utils";
+import { normalizeInferenceProfilePreference, type InferenceProfilePreference } from "./inferenceProfiles";
 
 export class NativeBedrockProvider implements vscode.LanguageModelChatProvider {
 	private readonly _onDidChangeLanguageModelChatInformation = new vscode.EventEmitter<void>();
@@ -158,6 +159,14 @@ export class NativeBedrockProvider implements vscode.LanguageModelChatProvider {
 		return this.config.get<string>("region", "us-east-1");
 	}
 
+	private inferenceProfilePreference(): InferenceProfilePreference {
+		return normalizeInferenceProfilePreference(this.config.get<string>("inferenceProfilePreference", "geographic"));
+	}
+
+	private inferenceProfileOverrides(): Record<string, string> {
+		return this.config.get<Record<string, string>>("inferenceProfileOverrides", {}) ?? {};
+	}
+
 	private log(level: Exclude<LogLevel, "none">, message: string): void {
 		if (!shouldLog(this.logLevel(), level)) {
 			return;
@@ -219,6 +228,7 @@ export class NativeBedrockProvider implements vscode.LanguageModelChatProvider {
 				userAgent: this.userAgent,
 				showAllModels,
 				assumeLongContextClaudeModels: this.shouldAssumeLongContextClaudeModels(),
+				inferenceProfilePreference: this.inferenceProfilePreference(),
 				globalState: this.globalState,
 				log: (m) => this.logDebug(m),
 				requestTimeoutMs: this.requestTimeoutMs(),
@@ -408,6 +418,8 @@ export class NativeBedrockProvider implements vscode.LanguageModelChatProvider {
 				userAgent: this.userAgent,
 				modelId: parsed?.modelId ?? model.id,
 				requiresInferenceProfile: parsed?.requiresInferenceProfile,
+				inferenceProfilePreference: this.inferenceProfilePreference(),
+				inferenceProfileOverrides: this.inferenceProfileOverrides(),
 				enablePromptCaching: this.shouldEnablePromptCaching(),
 				promptCacheTtl: this.promptCacheTtl(),
 				thinking: this.thinkingOptions(),
@@ -453,6 +465,8 @@ export class NativeBedrockProvider implements vscode.LanguageModelChatProvider {
 					userAgent: this.userAgent,
 					modelId: parsed?.modelId ?? model.id,
 					requiresInferenceProfile: parsed?.requiresInferenceProfile,
+					inferenceProfilePreference: this.inferenceProfilePreference(),
+					inferenceProfileOverrides: this.inferenceProfileOverrides(),
 					enablePromptCaching: this.shouldEnablePromptCaching(),
 					promptCacheTtl: this.promptCacheTtl(),
 					thinking: this.thinkingOptions(),

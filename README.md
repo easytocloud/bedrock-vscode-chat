@@ -209,6 +209,8 @@ Settings are grouped into sections in VS Code's Settings UI (search `aws-bedrock
 | `aws-bedrock.enableNative` | boolean | `true` | Register the native Amazon Bedrock (Converse API) provider |
 | `aws-bedrock.awsProfile` | string | empty | Optional AWS profile for native Amazon Bedrock |
 | `aws-bedrock.region` | string | `us-east-1` | AWS region for native Amazon Bedrock (18 supported regions) |
+| `aws-bedrock.inferenceProfilePreference` | string | `geographic` | `geographic` or `global`: which cross-region inference profile to use when a model has both |
+| `aws-bedrock.inferenceProfileOverrides` | object | `{}` | Pin the inference profile (ID or ARN) per model ID; see [Inference Profiles](#inference-profiles) |
 | `aws-bedrock.hideMantleModelsFromNative` | boolean | `false` | Hide open-weight models from the native list when also available via Mantle |
 | `aws-bedrock.enableMantle` | boolean | `true` | Register the Mantle provider |
 | `aws-bedrock.mantleAuthMethod` | string | `apiKey` | Mantle auth mode: `apiKey` or `awsCredentials` |
@@ -310,6 +312,23 @@ Models with enhanced reasoning:
 - `kimi-k2-thinking`
 
 ## Troubleshooting
+
+### Inference Profiles
+
+Many models, including recent Claude models, can only be called through a cross-region inference profile. The native provider finds the right profile automatically. When a model is in both a geographic profile (`us.`, `eu.`, `apac.`, …) and a `global.` one, it uses the geographic one by default, which keeps requests within your geography.
+
+**Problem**: an IAM `AccessDenied` error when chatting, because your organization only allows the `global.` profiles (or only the geographic ones).
+
+**Solution**: set `aws-bedrock.inferenceProfilePreference` to `global`, in settings or under **Inference Profile** in the configuration panel. To pin specific models, including to application inference profiles, map model IDs to profile IDs or ARNs:
+
+```jsonc
+"aws-bedrock.inferenceProfileOverrides": {
+  "anthropic.claude-sonnet-5-5": "global.anthropic.claude-sonnet-5-5",
+  "anthropic.claude-opus-5-5": "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123"
+}
+```
+
+A key matches the model ID exactly, or as a prefix up to a `-` or `:`. A pinned profile is always used, with no fallback.
 
 ### API Key Issues
 

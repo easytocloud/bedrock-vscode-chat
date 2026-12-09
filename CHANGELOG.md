@@ -5,6 +5,11 @@ All notable changes to the GitHub Copilot Chat Model Provider for Amazon Bedrock
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Choose which inference profile the native provider uses** ([#13](https://github.com/easytocloud/bedrock-vscode-chat/issues/13)). When a model is in both a geographic (`us.`, `eu.`, `apac.`, …) and a `global.` cross-region profile, `aws-bedrock.inferenceProfilePreference` (`geographic` by default, or `global`) decides which one is used. Previously this depended on the order Amazon Bedrock listed the profiles, which failed for organizations whose IAM policy permits only one of them. The setting is also in the configuration panel. `aws-bedrock.inferenceProfileOverrides` pins the profile ID or ARN per model, including application inference profiles. Thanks to Will Lauer for the report.
+
 ## [0.9.0] - 2026-12-09
 
 ### Added

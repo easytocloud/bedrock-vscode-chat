@@ -231,6 +231,7 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider, vscode.Di
 			enableNative: nativeStatus.enabled,
 			awsProfile: nativeStatus.profile,
 			region: nativeStatus.region,
+			inferenceProfilePreference: config.get<string>("inferenceProfilePreference", "geographic") === "global" ? "global" : "geographic",
 			hideMantleModelsFromNative: config.get<boolean>("hideMantleModelsFromNative", false),
 
 			// Mantle settings
@@ -575,6 +576,15 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider, vscode.Di
       </div>
 
       <div class="form-group">
+        <label class="form-label">Inference Profile</label>
+        <select class="form-control" id="inferenceProfilePreference" data-key="aws-bedrock.inferenceProfilePreference">
+          <option value="geographic" selected>Geographic (us., eu., apac., …)</option>
+          <option value="global">Global</option>
+        </select>
+        <span class="form-label-hint">Used when a model has both. Pick the one your IAM policy allows; pin per model with inferenceProfileOverrides in settings</span>
+      </div>
+
+      <div class="form-group">
         <label class="form-label">Hide Models</label>
         <div class="checkbox-group">
           <input type="checkbox" id="hideMantleModelsFromNative" data-key="aws-bedrock.hideMantleModelsFromNative">
@@ -786,6 +796,7 @@ export class ConfigViewProvider implements vscode.WebviewViewProvider, vscode.Di
         document.getElementById('requestTimeout').value = state.requestTimeout;
 
         document.getElementById('enableNative').checked = state.enableNative;
+        document.getElementById('inferenceProfilePreference').value = state.inferenceProfilePreference;
         document.getElementById('hideMantleModelsFromNative').checked = state.hideMantleModelsFromNative;
         document.getElementById('enableMantle').checked = state.enableMantle;
         document.getElementById('mantleAuthMethod').value = state.mantleAuthMethod;
